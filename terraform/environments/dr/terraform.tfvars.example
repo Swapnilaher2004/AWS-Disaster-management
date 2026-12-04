@@ -1,0 +1,44 @@
+
+project_name = "shopease"
+
+dr_region      = "ap-south-2"
+primary_region = "ap-south-1"
+
+vpc_cidr = "10.20.0.0/16"
+
+availability_zone_count = 2
+
+public_subnet_cidrs = [
+  "10.20.1.0/24",
+  "10.20.2.0/24"
+]
+
+app_subnet_cidrs = [
+  "10.20.11.0/24",
+  "10.20.12.0/24"
+]
+
+database_subnet_cidrs = [
+  "10.20.21.0/24",
+  "10.20.22.0/24"
+]
+
+enable_nat_gateways = true
+
+application_port = 3000
+
+# Supply these values from the primary environment outputs.
+primary_golden_ami_id        = "ami-REPLACE_WITH_PRIMARY_AMI"
+primary_db_instance_arn      = "arn:aws:rds:ap-south-1:ACCOUNT_ID:db:shopease-mysql-primary"
+primary_instance_profile_name = "shopease-ec2-instance-profile"
+replicated_efs_id            = "fs-REPLACE_WITH_DR_EFS_ID"
+
+instance_type = "t3.small"
+
+notification_email = null
+
+common_tags = {
+  Project     = "ShopEase"
+  Environment = "DR"
+  ManagedBy   = "Terraform"
+}

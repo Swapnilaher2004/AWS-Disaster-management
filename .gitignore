@@ -1,0 +1,29 @@
+
+# Terraform
+**/.terraform/*
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+crash.*.log
+*.tfvars
+
+# Keep Terraform dependency lock files
+!**/.terraform.lock.hcl
+
+# Environment variables and credentials
+.env
+.env.*
+!.env.example
+.aws/
+
+# SSH private keys
+*.pem
+*.key
+
+# Application dependencies
+node_modules/
+
+# Operating system
+.DS_Store
+Thumbs.db

@@ -1,0 +1,44 @@
+
+aws_region = "ap-south-1"
+
+project_name = "shopease"
+
+vpc_cidr = "10.10.0.0/16"
+
+availability_zone_count = 2
+
+public_subnet_cidrs = [
+  "10.10.1.0/24",
+  "10.10.2.0/24"
+]
+
+app_subnet_cidrs = [
+  "10.10.11.0/24",
+  "10.10.12.0/24"
+]
+
+database_subnet_cidrs = [
+  "10.10.21.0/24",
+  "10.10.22.0/24"
+]
+
+enable_nat_gateways = true
+
+# Leave null until you configure a bastion administrator IP.
+admin_cidr = null
+
+application_port = 3000
+
+common_tags = {
+  Project     = "ShopEase"
+  Environment = "Primary"
+  ManagedBy   = "Terraform"
+  Owner       = "DevOps-Portfolio"
+}
+
+# S3 replication regions
+aws_region = "ap-south-1"
+dr_region  = "ap-south-2"
+
+# CloudWatch alarm notifications
+notification_email = null
