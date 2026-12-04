@@ -4,6 +4,12 @@
 *.tfstate
 *.tfstate.*
 *.tfplan
+
+# Saved plan files, which are often named without an extension.
+# A plan file holds every value the plan touched, secrets included.
+tfplan
+tfplan.*
+plan.out
 crash.log
 crash.*.log
 *.tfvars

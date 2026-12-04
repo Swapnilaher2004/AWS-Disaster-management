@@ -1,0 +1,316 @@
+{
+  "widgets": [
+    {
+      "type": "text",
+      "x": 0,
+      "y": 0,
+      "width": 24,
+      "height": 3,
+      "properties": {
+        "markdown": "# ShopEase\n\nSimulated e-commerce workload from a multi-region disaster recovery case study. Primary region **ap-south-1 (Mumbai)**, DR region **ap-south-2 (Hyderabad)** running as a pilot light.\n\n**Read the dashboard top to bottom.** Row 1 answers *is the site up*. Row 2 answers *is it keeping up*. Rows 3 and 4 answer *why*. The last row is the only one about the business rather than the machines.\n\nTo apply this file: substitute the `__PLACEHOLDER__` values, then `aws cloudwatch put-dashboard --dashboard-name shopease-primary-dashboard --dashboard-body file://monitoring/cloudwatch-dashboard.json --region ap-south-1`. Terraform builds the live version from `terraform/modules/monitoring/dashboard.tf`."
+      }
+    },
+
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 3,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Is anything serving?",
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "__REGION__",
+        "period": 60,
+        "stat": "Minimum",
+        "metrics": [
+          [ "AWS/ApplicationELB", "HealthyHostCount", "TargetGroup", "__TG_ARN_SUFFIX__", "LoadBalancer", "__ALB_ARN_SUFFIX__", { "label": "Healthy", "color": "#2ca02c" } ],
+          [ ".", "UnHealthyHostCount", ".", ".", ".", ".", { "label": "Unhealthy", "color": "#d62728", "stat": "Maximum" } ]
+        ],
+        "yAxis": { "left": { "min": 0, "label": "Instances", "showUnits": false } },
+        "annotations": {
+          "horizontal": [
+            { "label": "Site is down below here", "value": 1, "color": "#d62728", "fill": "below" }
+          ]
+        }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 8,
+      "y": 3,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Requests and errors",
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "__REGION__",
+        "period": 300,
+        "stat": "Sum",
+        "metrics": [
+          [ "AWS/ApplicationELB", "RequestCount", "LoadBalancer", "__ALB_ARN_SUFFIX__", { "label": "Requests" } ],
+          [ ".", "HTTPCode_Target_2XX_Count", ".", ".", { "label": "2XX", "color": "#2ca02c" } ],
+          [ ".", "HTTPCode_Target_5XX_Count", ".", ".", { "label": "5XX from the app", "color": "#ff7f0e" } ],
+          [ ".", "HTTPCode_ELB_5XX_Count", ".", ".", { "label": "5XX from the balancer", "color": "#d62728" } ]
+        ],
+        "yAxis": { "left": { "min": 0, "showUnits": false } }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 16,
+      "y": 3,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Response time",
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "__REGION__",
+        "period": 300,
+        "metrics": [
+          [ "AWS/ApplicationELB", "TargetResponseTime", "TargetGroup", "__TG_ARN_SUFFIX__", "LoadBalancer", "__ALB_ARN_SUFFIX__", { "label": "p50", "stat": "p50" } ],
+          [ "...", { "label": "p95", "stat": "p95" } ],
+          [ "...", { "label": "p99", "stat": "p99" } ]
+        ],
+        "yAxis": { "left": { "min": 0, "label": "Seconds", "showUnits": false } },
+        "annotations": {
+          "horizontal": [
+            { "label": "Alarm threshold (p95)", "value": 2, "color": "#d62728" }
+          ]
+        }
+      }
+    },
+
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 9,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "Auto Scaling capacity and CPU",
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "__REGION__",
+        "period": 60,
+        "metrics": [
+          [ "AWS/EC2", "CPUUtilization", "AutoScalingGroupName", "__ASG_NAME__", { "label": "Fleet average CPU", "stat": "Average", "color": "#1f77b4" } ],
+          [ "AWS/AutoScaling", "GroupInServiceInstances", "AutoScalingGroupName", "__ASG_NAME__", { "label": "In service", "stat": "Average", "yAxis": "right", "color": "#2ca02c" } ],
+          [ ".", "GroupDesiredCapacity", ".", ".", { "label": "Desired", "stat": "Average", "yAxis": "right", "color": "#ff7f0e" } ],
+          [ ".", "GroupMaxSize", ".", ".", { "label": "Maximum", "stat": "Average", "yAxis": "right", "color": "#7f7f7f" } ]
+        ],
+        "yAxis": {
+          "left": { "min": 0, "max": 100, "label": "CPU %", "showUnits": false },
+          "right": { "min": 0, "label": "Instances", "showUnits": false }
+        },
+        "annotations": {
+          "horizontal": [
+            { "label": "Scale out above 60%", "value": 60, "color": "#ff7f0e" },
+            { "label": "Scale in below 30%", "value": 30, "color": "#1f77b4" }
+          ]
+        }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 12,
+      "y": 9,
+      "width": 12,
+      "height": 6,
+      "properties": {
+        "title": "Disk and memory, from the CloudWatch agent",
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "__REGION__",
+        "period": 300,
+        "stat": "Average",
+        "metrics": [
+          [ "ShopEase/System", "DiskUsedPercent", "AutoScalingGroupName", "__ASG_NAME__", { "label": "Root disk used" } ],
+          [ ".", "MemoryUsedPercent", ".", ".", { "label": "Memory used" } ]
+        ],
+        "yAxis": { "left": { "min": 0, "max": 100, "label": "Percent", "showUnits": false } },
+        "annotations": {
+          "horizontal": [
+            { "label": "Alarm at 85%", "value": 85, "color": "#d62728" }
+          ]
+        }
+      }
+    },
+
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 15,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Database load",
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "__REGION__",
+        "period": 300,
+        "stat": "Average",
+        "metrics": [
+          [ "AWS/RDS", "CPUUtilization", "DBInstanceIdentifier", "__DB_IDENTIFIER__", { "label": "CPU %" } ],
+          [ ".", "DatabaseConnections", ".", ".", { "label": "Connections", "yAxis": "right" } ]
+        ],
+        "yAxis": {
+          "left": { "min": 0, "max": 100, "label": "CPU %", "showUnits": false },
+          "right": { "min": 0, "label": "Connections", "showUnits": false }
+        },
+        "annotations": {
+          "horizontal": [
+            { "label": "Connection alarm at 40", "value": 40, "color": "#ff7f0e", "yAxis": "right" }
+          ]
+        }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 8,
+      "y": 15,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Database storage and latency",
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "__REGION__",
+        "period": 300,
+        "metrics": [
+          [ "AWS/RDS", "FreeStorageSpace", "DBInstanceIdentifier", "__DB_IDENTIFIER__", { "label": "Free storage", "stat": "Minimum" } ],
+          [ ".", "ReadLatency", ".", ".", { "label": "Read latency", "stat": "Average", "yAxis": "right" } ],
+          [ ".", "WriteLatency", ".", ".", { "label": "Write latency", "stat": "Average", "yAxis": "right" } ]
+        ],
+        "yAxis": {
+          "left": { "min": 0, "label": "Bytes" },
+          "right": { "min": 0, "label": "Seconds", "showUnits": false }
+        }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 16,
+      "y": 15,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Replica lag: this is the RPO",
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "__DR_REGION__",
+        "period": 60,
+        "stat": "Average",
+        "metrics": [
+          [ "AWS/RDS", "ReplicaLag", "DBInstanceIdentifier", "__DR_DB_IDENTIFIER__", { "label": "Seconds behind Mumbai", "color": "#9467bd" } ]
+        ],
+        "yAxis": { "left": { "min": 0, "label": "Seconds", "showUnits": false } },
+        "annotations": {
+          "horizontal": [
+            { "label": "RPO target: 300s", "value": 300, "color": "#d62728" }
+          ]
+        }
+      }
+    },
+
+    {
+      "type": "metric",
+      "x": 0,
+      "y": 21,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Shared uploads on EFS",
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "__REGION__",
+        "period": 300,
+        "metrics": [
+          [ "AWS/EFS", "ClientConnections", "FileSystemId", "__EFS_ID__", { "label": "Client connections", "stat": "Sum" } ],
+          [ ".", "DataWriteIOBytes", ".", ".", { "label": "Bytes written", "stat": "Sum", "yAxis": "right" } ],
+          [ ".", "DataReadIOBytes", ".", ".", { "label": "Bytes read", "stat": "Sum", "yAxis": "right" } ]
+        ],
+        "yAxis": {
+          "left": { "min": 0, "label": "Connections", "showUnits": false },
+          "right": { "min": 0, "label": "Bytes" }
+        }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 8,
+      "y": 21,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Orders, sessions and database errors",
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "__REGION__",
+        "period": 300,
+        "metrics": [
+          [ "ShopEase/Application", "OrdersCreated", { "label": "Orders created", "stat": "Sum", "color": "#2ca02c" } ],
+          [ ".", "ActiveSessions", { "label": "Active sessions", "stat": "Average", "color": "#1f77b4" } ],
+          [ ".", "DatabaseErrors", { "label": "Database errors", "stat": "Sum", "color": "#d62728", "yAxis": "right" } ]
+        ],
+        "yAxis": {
+          "left": { "min": 0, "showUnits": false },
+          "right": { "min": 0, "label": "Errors", "showUnits": false }
+        }
+      }
+    },
+    {
+      "type": "metric",
+      "x": 16,
+      "y": 21,
+      "width": 8,
+      "height": 6,
+      "properties": {
+        "title": "Region reachability, seen from outside AWS",
+        "view": "timeSeries",
+        "stacked": false,
+        "region": "us-east-1",
+        "period": 60,
+        "stat": "Minimum",
+        "metrics": [
+          [ "AWS/Route53", "HealthCheckStatus", "HealthCheckId", "__PRIMARY_HEALTH_CHECK_ID__", { "label": "Mumbai", "color": "#1f77b4" } ],
+          [ "...", "__DR_HEALTH_CHECK_ID__", { "label": "Hyderabad", "color": "#9467bd" } ]
+        ],
+        "yAxis": { "left": { "min": 0, "max": 1, "label": "1 = reachable", "showUnits": false } },
+        "annotations": {
+          "horizontal": [
+            { "label": "Unreachable", "value": 1, "color": "#d62728", "fill": "below" }
+          ]
+        }
+      }
+    },
+
+    {
+      "type": "log",
+      "x": 0,
+      "y": 27,
+      "width": 24,
+      "height": 6,
+      "properties": {
+        "title": "Recent application errors",
+        "region": "__REGION__",
+        "view": "table",
+        "query": "SOURCE '/aws/shopease/application' | fields @timestamp, level, event, message, instanceId\n| filter level = 'error'\n| sort @timestamp desc\n| limit 50"
+      }
+    },
+
+    {
+      "type": "text",
+      "x": 0,
+      "y": 33,
+      "width": 24,
+      "height": 4,
+      "properties": {
+        "markdown": "## Placeholders\n\n| Token | Where it comes from |\n| --- | --- |\n| `__REGION__` | `ap-south-1` |\n| `__DR_REGION__` | `ap-south-2` |\n| `__ALB_ARN_SUFFIX__` | `terraform output alb_arn`, the part after `loadbalancer/` |\n| `__TG_ARN_SUFFIX__` | `terraform output target_group_arn`, the part after the last `:` |\n| `__ASG_NAME__` | `terraform output autoscaling_group_name` |\n| `__DB_IDENTIFIER__` | `terraform output database_identifier` |\n| `__DR_DB_IDENTIFIER__` | `terraform -chdir=terraform/environments/dr output dr_database_identifier` |\n| `__EFS_ID__` | `terraform output efs_id` |\n| `__PRIMARY_HEALTH_CHECK_ID__`, `__DR_HEALTH_CHECK_ID__` | `terraform output route53_health_checks` |\n\nThe Route 53 widget reads from **us-east-1** regardless of where the resources are. That is not a mistake in this file: Route 53 is a global service and publishes `HealthCheckStatus` only there."
+      }
+    }
+  ]
+}

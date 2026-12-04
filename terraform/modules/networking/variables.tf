@@ -1,4 +1,3 @@
-
 variable "project_name" {
   description = "Name of the project"
   type        = string
@@ -41,7 +40,49 @@ variable "database_subnet_cidrs" {
 }
 
 variable "enable_nat_gateways" {
-  description = "Whether to create one NAT Gateway per Availability Zone"
+  description = "Whether to create NAT Gateways so private subnets can reach the internet"
+  type        = bool
+  default     = true
+}
+
+variable "single_nat_gateway" {
+  description = "Share one NAT Gateway across all Availability Zones. Cheaper, but the NAT becomes a single point of failure. Set to false for a production-shaped highly available network."
+  type        = bool
+  default     = false
+}
+
+variable "enable_flow_logs" {
+  description = "Send VPC Flow Logs to CloudWatch Logs"
+  type        = bool
+  default     = true
+}
+
+variable "flow_log_retention_days" {
+  description = "Retention in days for the VPC Flow Logs log group"
+  type        = number
+  default     = 30
+}
+
+variable "flow_log_traffic_type" {
+  description = "Traffic captured by VPC Flow Logs"
+  type        = string
+  default     = "ALL"
+
+  validation {
+    condition     = contains(["ACCEPT", "REJECT", "ALL"], var.flow_log_traffic_type)
+    error_message = "flow_log_traffic_type must be ACCEPT, REJECT or ALL."
+  }
+}
+
+variable "kms_key_arn" {
+  description = "Optional KMS key ARN used to encrypt the Flow Logs log group"
+  type        = string
+  default     = null
+  nullable    = true
+}
+
+variable "enable_network_acls" {
+  description = "Create tiered network ACLs in front of the subnet route tables"
   type        = bool
   default     = true
 }

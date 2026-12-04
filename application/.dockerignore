@@ -1,10 +1,17 @@
+# Dependencies are installed inside the image
 node_modules
 **/node_modules
 npm-debug.log*
+
+# Secrets never belong in an image layer
 **/.env
 .env
 .env.*
 !.env.example
+*.pem
+*.key
+
+# Version control and infrastructure code
 .git
 .gitignore
 **/*.tf
@@ -13,13 +20,17 @@ npm-debug.log*
 **/*.tfstate.*
 **/.terraform
 **/.terraform.lock.hcl
-../terraform
-../docs
-../tests
+
+# Not needed at runtime
 **/coverage
 **/test-results
 **/*.test.*
 **/*.spec.*
+compose.yaml
+Dockerfile
+.dockerignore
+
+# Editor and OS noise
 .DS_Store
 Thumbs.db
 *.tmp

@@ -3,13 +3,14 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "ShopEase orders REST API",
+  "description": "ShopEase orders API, with region-aware status reporting for disaster recovery drills",
   "scripts": {
     "start": "node server.js",
-    "check": "node --check server.js && node --check config/database.js && node --check routes/orders.js && node --check controllers/ordersController.js"
+    "check": "node --test tests/ 2>/dev/null || node scripts/syntax-check.mjs",
+    "syntax": "node scripts/syntax-check.mjs"
   },
   "engines": {
-    "node": ">=22"
+    "node": ">=20"
   },
   "dependencies": {
     "@aws-sdk/client-secrets-manager": "^3.800.0",

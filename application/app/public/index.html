@@ -1,0 +1,395 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ShopEase platform status</title>
+<style>
+  :root {
+    --bg: #0d1117;
+    --panel: #161b22;
+    --border: #30363d;
+    --text: #e6edf3;
+    --muted: #8b949e;
+    --ok: #3fb950;
+    --warn: #d29922;
+    --bad: #f85149;
+    --primary: #58a6ff;
+    --dr: #bc8cff;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    padding: 2rem 1.25rem 4rem;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+
+  main { max-width: 980px; margin: 0 auto; }
+
+  header { border-bottom: 1px solid var(--border); padding-bottom: 1.25rem; margin-bottom: 1.75rem; }
+  h1 { margin: 0 0 .35rem; font-size: 1.6rem; letter-spacing: -.01em; }
+  .sub { color: var(--muted); font-size: .9rem; margin: 0; }
+
+  .banner {
+    display: flex; align-items: center; gap: .75rem; flex-wrap: wrap;
+    padding: 1rem 1.25rem; border-radius: 10px; margin-bottom: 1.75rem;
+    border: 1px solid var(--border); background: var(--panel);
+  }
+  .banner.primary { border-left: 4px solid var(--primary); }
+  .banner.dr      { border-left: 4px solid var(--dr); }
+
+  .region-name { font-size: 1.15rem; font-weight: 650; }
+
+  .pill {
+    font-size: .72rem; text-transform: uppercase; letter-spacing: .06em;
+    padding: .2rem .55rem; border-radius: 999px; border: 1px solid var(--border);
+    color: var(--muted);
+  }
+  .pill.ok   { color: var(--ok);   border-color: color-mix(in srgb, var(--ok) 45%, transparent); }
+  .pill.warn { color: var(--warn); border-color: color-mix(in srgb, var(--warn) 45%, transparent); }
+  .pill.bad  { color: var(--bad);  border-color: color-mix(in srgb, var(--bad) 45%, transparent); }
+
+  .grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); margin-bottom: 1.75rem; }
+
+  .card { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 1rem 1.1rem; }
+  .card h2 { margin: 0 0 .75rem; font-size: .76rem; text-transform: uppercase; letter-spacing: .07em; color: var(--muted); font-weight: 600; }
+
+  dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: .35rem .9rem; }
+  dt { color: var(--muted); font-size: .84rem; }
+  dd { margin: 0; font-size: .84rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+
+  .metric { font-size: 2rem; font-weight: 650; font-variant-numeric: tabular-nums; line-height: 1.1; }
+  .metric-label { color: var(--muted); font-size: .82rem; }
+
+  section.panel { background: var(--panel); border: 1px solid var(--border); border-radius: 10px; padding: 1.1rem 1.25rem; margin-bottom: 1.5rem; }
+  section.panel h2 { margin: 0 0 .9rem; font-size: 1rem; }
+
+  form { display: flex; gap: .6rem; flex-wrap: wrap; align-items: flex-end; }
+  label { display: flex; flex-direction: column; gap: .3rem; font-size: .8rem; color: var(--muted); }
+  input {
+    background: var(--bg); border: 1px solid var(--border); color: var(--text);
+    border-radius: 6px; padding: .5rem .6rem; font-size: .88rem; min-width: 9rem;
+  }
+  input:focus-visible { outline: 2px solid var(--primary); outline-offset: 1px; }
+
+  button {
+    background: var(--primary); color: #06121f; border: 0; border-radius: 6px;
+    padding: .55rem 1rem; font-size: .88rem; font-weight: 600; cursor: pointer;
+  }
+  button:hover { filter: brightness(1.1); }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+
+  table { width: 100%; border-collapse: collapse; font-size: .86rem; }
+  th, td { text-align: left; padding: .5rem .6rem; border-bottom: 1px solid var(--border); }
+  th { color: var(--muted); font-size: .74rem; text-transform: uppercase; letter-spacing: .06em; font-weight: 600; }
+  td.num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-variant-numeric: tabular-nums; }
+
+  .note { color: var(--muted); font-size: .84rem; margin: .6rem 0 0; }
+  .status-line { min-height: 1.3rem; font-size: .84rem; margin-top: .6rem; }
+  .status-line.ok  { color: var(--ok); }
+  .status-line.bad { color: var(--bad); }
+
+  footer { color: var(--muted); font-size: .8rem; border-top: 1px solid var(--border); padding-top: 1.1rem; }
+  code { background: var(--bg); border: 1px solid var(--border); border-radius: 4px; padding: .08rem .3rem; font-size: .84em; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>ShopEase platform status</h1>
+    <p class="sub">
+      Simulated e-commerce workload from a cloud engineering case study.
+      This page reports which region and instance served it, so a disaster recovery
+      failover is something you can watch happen.
+    </p>
+  </header>
+
+  <div class="banner" id="banner">
+    <span class="region-name" id="region-name">Loading…</span>
+    <span class="pill" id="role-pill">region</span>
+    <span class="pill" id="db-pill">database</span>
+    <span class="pill" id="writes-pill">writes</span>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>Serving instance</h2>
+      <dl>
+        <dt>Region</dt><dd id="i-region">—</dd>
+        <dt>Zone</dt><dd id="i-az">—</dd>
+        <dt>Instance</dt><dd id="i-id">—</dd>
+        <dt>Type</dt><dd id="i-type">—</dd>
+      </dl>
+    </div>
+
+    <div class="card">
+      <h2>Database</h2>
+      <dl>
+        <dt>Endpoint</dt><dd id="d-host">—</dd>
+        <dt>Schema</dt><dd id="d-name">—</dd>
+        <dt>Writable</dt><dd id="d-writes">—</dd>
+      </dl>
+    </div>
+
+    <div class="card">
+      <h2>Active sessions</h2>
+      <p class="metric" id="m-sessions">—</p>
+      <p class="metric-label">Published to CloudWatch as <code>ActiveSessions</code></p>
+    </div>
+
+    <div class="card">
+      <h2>Orders stored</h2>
+      <p class="metric" id="m-orders">—</p>
+      <p class="metric-label">Highest ID <span id="m-highest">—</span>, which is what the RPO is measured against</p>
+    </div>
+  </div>
+
+  <section class="panel">
+    <h2>Place a test order</h2>
+    <form id="order-form">
+      <label>Customer
+        <input id="f-customer" value="Drill Customer" maxlength="150" required>
+      </label>
+      <label>Product
+        <input id="f-product" value="Test Product" maxlength="150" required>
+      </label>
+      <label>Quantity
+        <input id="f-quantity" type="number" value="1" min="1" max="999" required>
+      </label>
+      <button type="submit" id="f-submit">Place order</button>
+    </form>
+    <p class="status-line" id="order-status"></p>
+    <p class="note">
+      Every order writes a structured log line that becomes the <code>OrdersCreated</code>
+      CloudWatch metric. During a drill, note the highest order ID here before the
+      failover and compare it with the DR region afterwards: the difference is the
+      data the failover actually lost.
+    </p>
+  </section>
+
+  <section class="panel">
+    <h2>Recent orders</h2>
+    <table>
+      <thead>
+        <tr><th>ID</th><th>Customer</th><th>Product</th><th>Qty</th><th>Placed</th></tr>
+      </thead>
+      <tbody id="orders-body">
+        <tr><td colspan="5" class="note">Loading…</td></tr>
+      </tbody>
+    </table>
+  </section>
+
+  <section class="panel">
+    <h2>Shared uploads on EFS</h2>
+    <form id="upload-form">
+      <label>Filename
+        <input id="u-name" value="drill-note.txt" maxlength="100" required>
+      </label>
+      <label>Contents
+        <input id="u-content" value="Written during the failover drill." maxlength="500" required>
+      </label>
+      <button type="submit" id="u-submit">Write to shared storage</button>
+    </form>
+    <p class="status-line" id="upload-status"></p>
+    <table>
+      <thead><tr><th>File</th><th>Bytes</th><th>Modified</th></tr></thead>
+      <tbody id="uploads-body">
+        <tr><td colspan="3" class="note">Loading…</td></tr>
+      </tbody>
+    </table>
+    <p class="note">
+      These files live on the EFS share mounted at <code>/mnt/efs/uploads</code>, so a file
+      written through one instance is visible from every other instance and survives the
+      fleet being replaced. In the DR region the share is read-only until a failover,
+      so a write there is expected to be refused.
+    </p>
+  </section>
+
+  <footer>
+    <p>
+      Refreshes every 5 seconds. Raw endpoints:
+      <code>/health</code>, <code>/health/ready</code>, <code>/api/info</code>,
+      <code>/api/orders</code>, <code>/api/orders/stats</code>, <code>/api/uploads</code>.
+    </p>
+  </footer>
+</main>
+
+<script>
+const REFRESH_MS = 5000;
+const $ = (id) => document.getElementById(id);
+
+function setPill(element, text, state) {
+  element.textContent = text;
+  element.className = 'pill' + (state ? ' ' + state : '');
+}
+
+function showStatus(element, message, ok) {
+  element.textContent = message;
+  element.className = 'status-line ' + (ok ? 'ok' : 'bad');
+}
+
+async function getJson(url, options) {
+  const response = await fetch(url, options);
+  let body = null;
+  try { body = await response.json(); } catch { /* non-JSON error page */ }
+  if (!response.ok) {
+    const detail = body && (body.error || body.message) ? (body.error || body.message) : response.status;
+    throw new Error(detail);
+  }
+  return body;
+}
+
+async function refreshInfo() {
+  try {
+    const info = await getJson('/api/info');
+    const d = info.deployment;
+    const db = info.database;
+    const isDr = d.isDisasterRecoverySite;
+
+    $('banner').className = 'banner ' + (isDr ? 'dr' : 'primary');
+    $('region-name').textContent = d.regionLabel + '  ·  ' + d.region;
+
+    setPill($('role-pill'), isDr ? 'DR site' : 'Primary site', isDr ? 'warn' : 'ok');
+    setPill($('db-pill'), db.connected ? 'Database connected' : 'Database connecting', db.connected ? 'ok' : 'warn');
+    setPill($('writes-pill'),
+      db.acceptsWrites ? 'Accepting writes' : 'Read only',
+      db.acceptsWrites ? 'ok' : 'warn');
+
+    $('i-region').textContent = d.region;
+    $('i-az').textContent = d.availabilityZone;
+    $('i-id').textContent = d.instanceId;
+    $('i-type').textContent = d.instanceType;
+
+    $('d-host').textContent = db.host || 'connecting…';
+    $('d-name').textContent = db.name || '—';
+    $('d-writes').textContent = db.acceptsWrites ? 'yes' : 'no';
+
+    $('m-sessions').textContent = info.activeSessions;
+    $('f-submit').disabled = !db.acceptsWrites;
+  } catch (error) {
+    setPill($('db-pill'), 'Status unavailable', 'bad');
+  }
+}
+
+async function refreshStats() {
+  try {
+    const stats = await getJson('/api/orders/stats');
+    $('m-orders').textContent = stats.totalOrders;
+    $('m-highest').textContent = stats.highestOrderId;
+  } catch {
+    $('m-orders').textContent = '—';
+    $('m-highest').textContent = '—';
+  }
+}
+
+async function refreshOrders() {
+  const body = $('orders-body');
+  try {
+    const data = await getJson('/api/orders?limit=10');
+    if (!data.orders.length) {
+      body.innerHTML = '<tr><td colspan="5" class="note">No orders yet.</td></tr>';
+      return;
+    }
+    body.innerHTML = data.orders.map((order) => {
+      const cell = (value) => {
+        const td = document.createElement('td');
+        td.textContent = value;
+        return td.outerHTML;
+      };
+      const numCell = (value) => {
+        const td = document.createElement('td');
+        td.className = 'num';
+        td.textContent = value;
+        return td.outerHTML;
+      };
+      return '<tr>' + numCell(order.id) + cell(order.customerName) + cell(order.product)
+        + numCell(order.quantity) + cell(new Date(order.createdAt).toLocaleString()) + '</tr>';
+    }).join('');
+  } catch (error) {
+    body.innerHTML = '<tr><td colspan="5" class="note">Orders unavailable: '
+      + new Option(error.message).innerHTML + '</td></tr>';
+  }
+}
+
+async function refreshUploads() {
+  const body = $('uploads-body');
+  try {
+    const data = await getJson('/api/uploads');
+    if (!data.files.length) {
+      body.innerHTML = '<tr><td colspan="3" class="note">No shared files yet.</td></tr>';
+      return;
+    }
+    body.innerHTML = data.files.map((file) => {
+      const nameCell = document.createElement('td');
+      nameCell.textContent = file.name;
+      return '<tr>' + nameCell.outerHTML
+        + '<td class="num">' + file.bytes + '</td>'
+        + '<td>' + new Date(file.modifiedAt).toLocaleString() + '</td></tr>';
+    }).join('');
+  } catch (error) {
+    body.innerHTML = '<tr><td colspan="3" class="note">Shared storage unavailable: '
+      + new Option(error.message).innerHTML + '</td></tr>';
+  }
+}
+
+$('order-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = $('f-submit');
+  button.disabled = true;
+
+  try {
+    const order = await getJson('/api/orders', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        customerName: $('f-customer').value,
+        product: $('f-product').value,
+        quantity: Number.parseInt($('f-quantity').value, 10),
+      }),
+    });
+    showStatus($('order-status'), 'Order ' + order.id + ' stored.', true);
+    await Promise.all([refreshOrders(), refreshStats()]);
+  } catch (error) {
+    showStatus($('order-status'), 'Could not place the order: ' + error.message, false);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+$('upload-form').addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const button = $('u-submit');
+  button.disabled = true;
+
+  try {
+    const result = await getJson('/api/uploads', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ filename: $('u-name').value, content: $('u-content').value }),
+    });
+    showStatus($('upload-status'),
+      'Wrote ' + result.file.name + ' from instance ' + result.writtenBy.instanceId + '.', true);
+    await refreshUploads();
+  } catch (error) {
+    showStatus($('upload-status'), 'Write refused: ' + error.message, false);
+  } finally {
+    button.disabled = false;
+  }
+});
+
+function refreshAll() {
+  refreshInfo();
+  refreshStats();
+  refreshOrders();
+  refreshUploads();
+}
+
+refreshAll();
+setInterval(refreshAll, REFRESH_MS);
+</script>
+</body>
+</html>

@@ -1,0 +1,132 @@
+#!/bin/bash
+# --------------------------------------------------
+# ShopEase bastion host
+#
+# The operator jump box. Reachable through Systems Manager
+# Session Manager with no SSH key and no inbound port, or over
+# SSH from admin_cidr only when that variable is set.
+#
+# Also hosts the encrypted EBS data volume that the daily
+# snapshot lifecycle policy backs up.
+# --------------------------------------------------
+
+set -uo pipefail
+exec > >(tee -a /var/log/shopease-bastion.log) 2>&1
+
+echo "=== ShopEase bastion setup started at $(date -u) ==="
+
+export AWS_DEFAULT_REGION="${aws_region}"
+
+dnf update -y --skip-broken || echo "WARN: dnf update reported errors; continuing"
+
+# Operator tooling: MySQL client to check the database, EFS
+# utils to inspect shared uploads, jq for AWS CLI output.
+dnf install -y mariadb105 jq git tar amazon-efs-utils || \
+  dnf install -y mariadb105 jq git tar || \
+  echo "WARN: some operator tools could not be installed"
+
+dnf install -y amazon-ssm-agent 2>/dev/null || true
+systemctl enable --now amazon-ssm-agent 2>/dev/null || \
+  echo "WARN: the SSM agent service is not running"
+
+# --------------------------------------------------
+# Mount the encrypted EBS data volume
+#
+# Nitro instances expose the volume under /dev/nvme*, not the
+# device name requested in the attachment, so the volume is
+# found by device symlink with a fallback scan.
+# --------------------------------------------------
+
+DATA_MOUNT="/data"
+mkdir -p "$DATA_MOUNT"
+
+find_data_volume() {
+  # Preferred: the attachment device name as the kernel sees it.
+  for device in ${data_device_name} /dev/xvdf /dev/sdf; do
+    [ -b "$device" ] && { echo "$device"; return 0; }
+  done
+
+  # Nitro: match the EBS volume ID exposed in the NVMe model.
+  for device in /dev/nvme*n1; do
+    [ -b "$device" ] || continue
+    if ! lsblk -no MOUNTPOINT "$device" 2>/dev/null | grep -q '/$'; then
+      if [ -z "$(lsblk -no MOUNTPOINT "$device" 2>/dev/null | tr -d '[:space:]')" ]; then
+        echo "$device"
+        return 0
+      fi
+    fi
+  done
+
+  return 1
+}
+
+# The volume attachment can land a few seconds after boot.
+DATA_DEVICE=""
+for attempt in $(seq 1 30); do
+  if DATA_DEVICE=$(find_data_volume); then
+    echo "Found the data volume at $DATA_DEVICE after $attempt attempt(s)"
+    break
+  fi
+  sleep 2
+done
+
+if [ -n "$DATA_DEVICE" ] && [ -b "$DATA_DEVICE" ]; then
+  # Only format a volume that has no filesystem, so a reboot or
+  # an instance replacement never destroys existing data.
+  if ! blkid "$DATA_DEVICE" >/dev/null 2>&1; then
+    echo "No filesystem found on $DATA_DEVICE; creating XFS"
+    mkfs -t xfs "$DATA_DEVICE"
+  else
+    echo "$DATA_DEVICE already has a filesystem; leaving it alone"
+  fi
+
+  DATA_UUID=$(blkid -s UUID -o value "$DATA_DEVICE")
+
+  if [ -n "$DATA_UUID" ] && ! grep -q "$DATA_UUID" /etc/fstab; then
+    echo "UUID=$DATA_UUID $DATA_MOUNT xfs defaults,nofail 0 2" >> /etc/fstab
+  fi
+
+  mount -a || echo "WARN: mount -a reported errors"
+  mkdir -p "$DATA_MOUNT/shopease"
+  echo "Data volume mounted at $DATA_MOUNT:"
+  df -h "$DATA_MOUNT" || true
+else
+  echo "WARN: no EBS data volume found to mount"
+fi
+
+# --------------------------------------------------
+# Operator shortcuts
+# --------------------------------------------------
+
+cat > /etc/profile.d/shopease.sh <<PROFILE
+export AWS_DEFAULT_REGION="${aws_region}"
+export SHOPEASE_PROJECT="${project_name}"
+export SHOPEASE_DB_SECRET="${db_secret_id}"
+echo "ShopEase bastion. Region: \$AWS_DEFAULT_REGION"
+echo "Database credentials: aws secretsmanager get-secret-value --secret-id \$SHOPEASE_DB_SECRET --query SecretString --output text"
+PROFILE
+
+chmod 0644 /etc/profile.d/shopease.sh
+
+cat > /usr/local/bin/shopease-db <<'DBHELPER'
+#!/bin/bash
+# Opens a MySQL shell against the ShopEase database using the
+# credentials held in Secrets Manager. No password is ever
+# stored on this host.
+set -euo pipefail
+
+SECRET_ID="$${SHOPEASE_DB_SECRET:?SHOPEASE_DB_SECRET is not set}"
+SECRET=$(aws secretsmanager get-secret-value --secret-id "$SECRET_ID" --query SecretString --output text)
+
+HOST=$(jq -r '.host' <<< "$SECRET")
+USER=$(jq -r '.username' <<< "$SECRET")
+PASSWORD=$(jq -r '.password' <<< "$SECRET")
+DATABASE=$(jq -r '.dbname // .database // "shopease"' <<< "$SECRET")
+
+echo "Connecting to $HOST/$DATABASE as $USER"
+MYSQL_PWD="$PASSWORD" mysql -h "$HOST" -u "$USER" "$DATABASE" "$@"
+DBHELPER
+
+chmod 0755 /usr/local/bin/shopease-db
+
+echo "=== ShopEase bastion setup finished at $(date -u) ==="

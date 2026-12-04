@@ -1,0 +1,70 @@
+# --------------------------------------------------
+# Local development stack
+#
+#   docker compose up --build
+#   open http://localhost:3000
+#
+# Gives you MySQL and the application on a laptop, so the API,
+# the landing page and the shared uploads directory can all be
+# exercised before anything is deployed to AWS.
+#
+# Credentials come from Secrets Manager in AWS. Locally the
+# application falls back to the DB_* variables below, which is
+# what config/database.js does when DB_SECRET_ID is unset.
+# --------------------------------------------------
+
+services:
+  database:
+    image: mysql:8.0
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+    environment:
+      MYSQL_ROOT_PASSWORD: localrootpassword
+      MYSQL_DATABASE: shopease
+      MYSQL_USER: shopeaseadmin
+      MYSQL_PASSWORD: localdevpassword
+    ports:
+      - "3306:3306"
+    volumes:
+      - database-data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-plocalrootpassword"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  application:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      NODE_ENV: development
+      PORT: "3000"
+
+      # No DB_SECRET_ID locally, so the DB_* fallback is used.
+      DB_HOST: database
+      DB_PORT: "3306"
+      DB_USER: shopeaseadmin
+      DB_PASSWORD: localdevpassword
+      DB_NAME: shopease
+      DB_POOL_SIZE: "5"
+
+      # Mirrors what the launch template sets in AWS, so the
+      # landing page shows the same region banner.
+      DEPLOYMENT_REGION: ap-south-1
+      DEPLOYMENT_ROLE: primary
+      APP_VERSION: local
+      SHARED_UPLOADS_DIR: /mnt/efs/uploads
+
+      SESSION_SNAPSHOT_INTERVAL_MS: "15000"
+      CORS_ORIGIN: "*"
+    ports:
+      - "3000:3000"
+    volumes:
+      - shared-uploads:/mnt/efs/uploads
+
+volumes:
+  database-data:
+  shared-uploads:

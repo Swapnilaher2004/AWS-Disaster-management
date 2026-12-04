@@ -56,19 +56,27 @@ resource "aws_security_group" "alb" {
 
 resource "aws_security_group" "app" {
   name        = "${var.project_name}-app-sg"
-  description = "Allow application traffic only from the ALB"
+  description = "Allow application traffic from the ALB and SSH from the bastion"
   vpc_id      = var.vpc_id
 
   ingress {
-    description     = "Application traffic from ALB"
+    description     = "Application traffic from ALB, including health checks"
     from_port       = var.application_port
     to_port         = var.application_port
     protocol        = "tcp"
     security_groups = [aws_security_group.alb.id]
   }
 
+  ingress {
+    description     = "SSH from the bastion host only"
+    from_port       = 22
+    to_port         = 22
+    protocol        = "tcp"
+    security_groups = [aws_security_group.bastion.id]
+  }
+
   egress {
-    description = "Allow outbound traffic"
+    description = "Allow outbound traffic for package installs, S3, Secrets Manager and CloudWatch"
     from_port   = 0
     to_port     = 0
     protocol    = "-1"
@@ -93,10 +101,18 @@ resource "aws_security_group" "database" {
 
   ingress {
     description     = "MySQL from application instances"
-    from_port       = 3306
-    to_port         = 3306
+    from_port       = var.database_port
+    to_port         = var.database_port
     protocol        = "tcp"
     security_groups = [aws_security_group.app.id]
+  }
+
+  ingress {
+    description     = "MySQL from the bastion host for operational checks"
+    from_port       = var.database_port
+    to_port         = var.database_port
+    protocol        = "tcp"
+    security_groups = [aws_security_group.bastion.id]
   }
 
   egress {
@@ -114,8 +130,13 @@ resource "aws_security_group" "database" {
 }
 
 # --------------------------------------------------
-# Optional Bastion Security Group
-# SSH is allowed only when admin_cidr is provided
+# Bastion Security Group
+#
+# Inbound SSH exists only when admin_cidr is set. With
+# admin_cidr left null the bastion has NO inbound rules at all
+# and is reached through Systems Manager Session Manager, which
+# dials out from the instance. That is the preferred path: there
+# is no open port and no shared SSH key anywhere.
 # --------------------------------------------------
 
 resource "aws_security_group" "bastion" {

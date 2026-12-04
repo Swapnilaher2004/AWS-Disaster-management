@@ -1,10 +1,23 @@
+# ==================================================
+# ShopEase primary region - Mumbai
+#
+# Copy this file to terraform.tfvars and edit it:
+#   cp terraform.tfvars.example terraform.tfvars
+#
+# Every value below is already the default, so an empty
+# terraform.tfvars works too. The two worth setting are
+# notification_email and admin_cidr.
+# ==================================================
 
-aws_region = "ap-south-1"
-
+aws_region   = "ap-south-1"
+dr_region    = "ap-south-2"
 project_name = "shopease"
 
-vpc_cidr = "10.10.0.0/16"
+# --------------------------------------------------
+# Network
+# --------------------------------------------------
 
+vpc_cidr                = "10.10.0.0/16"
 availability_zone_count = 2
 
 public_subnet_cidrs = [
@@ -22,12 +35,160 @@ database_subnet_cidrs = [
   "10.10.22.0/24"
 ]
 
+# NAT Gateways are required: private instances cannot install
+# the application or reach Secrets Manager without outbound
+# access.
 enable_nat_gateways = true
 
-# Leave null until you configure a bastion administrator IP.
+# One NAT Gateway instead of one per zone saves roughly 35 USD
+# a month but makes the outbound path a single point of failure.
+# Leave it false for a production-shaped network.
+single_nat_gateway = false
+
+enable_flow_logs    = true
+enable_network_acls = true
+
+# --------------------------------------------------
+# Access
+#
+# Leave admin_cidr null and the bastion has no inbound rules at
+# all; you reach it through Session Manager, which needs no open
+# port and no SSH key:
+#   aws ssm start-session --target <bastion-instance-id>
+#
+# Set it to your own address as a /32 to also allow SSH:
+#   admin_cidr = "203.0.113.10/32"
+# Find your address with: curl -s https://checkip.amazonaws.com
+# --------------------------------------------------
+
 admin_cidr = null
+key_name   = null
+
+iam_users = {
+  "shopease-admin"   = "administrators"
+  "shopease-dev"     = "developers"
+  "shopease-auditor" = "read-only"
+}
+
+# Set to false if another stack already manages the account-wide
+# password policy.
+enable_iam_password_policy = true
+
+# --------------------------------------------------
+# Application
+# --------------------------------------------------
 
 application_port = 3000
+web_port         = 80
+
+app_source_dir = "../../../application/app"
+
+instance_type         = "t3.small"
+bastion_instance_type = "t3.micro"
+create_bastion        = true
+
+# How long Terraform waits for the golden AMI build before
+# snapshotting. Raise it if the build log shows the install was
+# still running when the snapshot was taken.
+build_wait_duration = "8m"
+
+# --------------------------------------------------
+# Capacity
+# --------------------------------------------------
+
+min_size         = 1
+max_size         = 4
+desired_capacity = 2
+
+scale_out_cpu_threshold = 60
+scale_in_cpu_threshold  = 30
+
+# --------------------------------------------------
+# Database
+# --------------------------------------------------
+
+db_name              = "shopease"
+db_master_username   = "shopeaseadmin"
+db_instance_class    = "db.t3.micro"
+db_allocated_storage = 20
+
+db_max_allocated_storage = 100
+
+# Multi-AZ roughly doubles the database cost and is what makes
+# an Availability Zone failure survivable with no data loss.
+db_multi_az = true
+
+# Also the point-in-time restore window, in days. Must be above
+# zero for the cross-region read replica to be possible.
+db_backup_retention_period = 7
+
+db_deletion_protection = false
+
+# --------------------------------------------------
+# Storage
+# --------------------------------------------------
+
+enable_s3_replication  = true
+enable_efs_replication = true
+enable_aws_backup      = true
+
+# True lets terraform destroy remove buckets that still hold
+# objects. Set it to false for anything you cannot afford to
+# lose.
+force_destroy_buckets = true
+
+log_retention_days           = 90
+ebs_snapshot_retention_count = 7
+
+# --------------------------------------------------
+# Monitoring
+#
+# Set notification_email to receive alarms, then confirm the
+# subscription from your inbox. Without that confirmation
+# nothing is ever delivered.
+# --------------------------------------------------
+
+notification_email = null
+
+cloudwatch_log_retention_days = 30
+
+# --------------------------------------------------
+# DNS
+#
+# This build runs WITHOUT a domain, which is the supported
+# default. The Route 53 health checks still work and still
+# detect a regional outage; the application endpoint is the ALB
+# DNS name from the outputs.
+#
+# Only set domain_name if you own a domain and want Route 53 to
+# move traffic automatically:
+#   domain_name = "shopease.in"
+# --------------------------------------------------
+
+domain_name = null
+
+# --------------------------------------------------
+# DR wiring
+#
+# Left empty on the first apply, because the DR stack does not
+# exist yet. After deploying DR, run:
+#   terraform -chdir=../dr output -json primary_stack_inputs
+# and paste the values here, then re-apply. That turns on the
+# DR health check, the Route 53 failover record and the
+# replication lag alarm.
+# --------------------------------------------------
+
+dr_alb_dns_name  = null
+dr_alb_zone_id   = null
+dr_db_identifier = ""
+dr_asg_name      = ""
+
+rto_target_minutes = 30
+rpo_target_seconds = 300
+
+# --------------------------------------------------
+# Tags
+# --------------------------------------------------
 
 common_tags = {
   Project     = "ShopEase"
@@ -35,10 +196,3 @@ common_tags = {
   ManagedBy   = "Terraform"
   Owner       = "DevOps-Portfolio"
 }
-
-# S3 replication regions
-aws_region = "ap-south-1"
-dr_region  = "ap-south-2"
-
-# CloudWatch alarm notifications
-notification_email = null

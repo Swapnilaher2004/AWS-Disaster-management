@@ -41,3 +41,16 @@ variable "common_tags" {
   type        = map(string)
   default     = {}
 }
+
+variable "vpc_cidr" {
+  description = "VPC CIDR, used to allow the ALB health check and intra-VPC management traffic"
+  type        = string
+  default     = null
+  nullable    = true
+}
+
+variable "database_port" {
+  description = "Port the database listens on"
+  type        = number
+  default     = 3306
+}

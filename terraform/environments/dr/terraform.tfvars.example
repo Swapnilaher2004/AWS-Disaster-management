@@ -1,11 +1,29 @@
+# ==================================================
+# ShopEase DR region - Hyderabad
+#
+# Do not fill this in by hand. Run:
+#   bash scripts/deployment/deploy-dr.sh
+#
+# That script reads the primary stack's outputs and writes
+# terraform.tfvars for you, so the AMI ID, database ARN, EFS ID
+# and KMS key ARN are always the real current values.
+#
+# This file documents what those values are, and holds the
+# settings you may actually want to change.
+# ==================================================
 
-project_name = "shopease"
-
+project_name   = "shopease"
 dr_region      = "ap-south-2"
 primary_region = "ap-south-1"
 
-vpc_cidr = "10.20.0.0/16"
+# --------------------------------------------------
+# Network
+#
+# Must not overlap the primary VPC: overlapping ranges block
+# VPC peering during a failback.
+# --------------------------------------------------
 
+vpc_cidr                = "10.20.0.0/16"
 availability_zone_count = 2
 
 public_subnet_cidrs = [
@@ -25,20 +43,100 @@ database_subnet_cidrs = [
 
 enable_nat_gateways = true
 
-application_port = 3000
+# One NAT Gateway is reasonable for a standby that is not
+# serving traffic yet.
+single_nat_gateway = true
 
-# Supply these values from the primary environment outputs.
-primary_golden_ami_id        = "ami-REPLACE_WITH_PRIMARY_AMI"
-primary_db_instance_arn      = "arn:aws:rds:ap-south-1:ACCOUNT_ID:db:shopease-mysql-primary"
-primary_instance_profile_name = "shopease-ec2-instance-profile"
-replicated_efs_id            = "fs-REPLACE_WITH_DR_EFS_ID"
+enable_flow_logs    = true
+enable_network_acls = true
+
+admin_cidr = null
+
+# --------------------------------------------------
+# Pilot light capacity
+#
+# dr_desired_capacity = 1 keeps one instance warm, which proves
+# the region works and lets a drill verify the standby before
+# failing over.
+#
+# Set it to 0 for a cold pilot light that costs nothing to idle.
+# The failover then also has to wait for instances to boot, and
+# the DR load balancer has no healthy target until it does.
+# --------------------------------------------------
 
 instance_type = "t3.small"
 
-notification_email = null
+dr_min_size         = 1
+dr_max_size         = 4
+dr_desired_capacity = 1
+
+db_instance_class          = "db.t3.micro"
+db_backup_retention_period = 7
+
+# --------------------------------------------------
+# From the primary outputs
+#
+# deploy-dr.sh writes all of these. The two with validation
+# rules will stop the apply with a clear message if they are
+# still placeholders.
+# --------------------------------------------------
+
+primary_golden_ami_id         = "ami-REPLACE_FROM_PRIMARY_OUTPUT"
+primary_db_instance_arn       = "arn:aws:rds:ap-south-1:REPLACE_ACCOUNT_ID:db:shopease-mysql-primary"
+primary_instance_profile_name = "shopease-ec2-instance-profile"
+primary_alb_dns_name          = ""
+
+# AWS creates this file system when EFS replication starts, so
+# the ID is only known after the primary apply finishes.
+replicated_efs_id = ""
+
+# DR replica of the primary stack's multi-region key. Leave it
+# empty and this stack creates its own standalone key instead.
+replica_kms_key_arn = ""
+
+db_secret_name = "shopease/database/credentials"
+db_name        = "shopease"
+
+artifact_bucket = ""
+artifact_prefix = "application"
+app_version     = "initial"
+
+assets_bucket  = ""
+uploads_bucket = ""
+
+# --------------------------------------------------
+# Application
+# --------------------------------------------------
+
+application_port = 3000
+web_port         = 80
+
+# --------------------------------------------------
+# Monitoring
+# --------------------------------------------------
+
+notification_email            = null
+cloudwatch_log_retention_days = 30
+enable_dr_monitoring          = true
+
+# --------------------------------------------------
+# Recovery objectives
+#
+# These must match the primary stack. rpo_target_seconds is not
+# documentation: it is the threshold on the replica lag alarm,
+# so lowering it makes the alarm stricter.
+# --------------------------------------------------
+
+rpo_target_seconds = 300
+rto_target_minutes = 30
+
+# --------------------------------------------------
+# Tags
+# --------------------------------------------------
 
 common_tags = {
   Project     = "ShopEase"
   Environment = "DR"
   ManagedBy   = "Terraform"
+  Owner       = "DevOps-Portfolio"
 }

@@ -1,0 +1,391 @@
+{
+  "_about": [
+    "Every CloudWatch alarm in the ShopEase design, in the exact shape the",
+    "AWS CLI's put-metric-alarm accepts.",
+    "",
+    "Terraform creates these alarms on apply, so this file is not needed for a",
+    "normal deployment. It exists for three cases where it is:",
+    "",
+    "  1. Reviewing the monitoring design without reading HCL.",
+    "  2. Recreating the alarms against infrastructure Terraform no longer",
+    "     tracks, for example after a state file is lost.",
+    "  3. Adding the same alarms to the DR region by hand during an incident,",
+    "     when running Terraform is not the fastest path.",
+    "",
+    "If you change a threshold here, change it in",
+    "terraform/modules/monitoring/variables.tf too, or the next apply will",
+    "quietly put it back."
+  ],
+
+  "_usage": [
+    "Substitute the placeholders, then create each alarm.",
+    "",
+    "  terraform -chdir=terraform/environments/primary output -json \\",
+    "    > /tmp/shopease-outputs.json",
+    "",
+    "The placeholder values come from these outputs:",
+    "  __ALB_ARN_SUFFIX__      from alb_arn, the part after 'loadbalancer/'",
+    "  __TG_ARN_SUFFIX__       from target_group_arn, the part after ':'",
+    "  __ASG_NAME__            autoscaling_group_name",
+    "  __DB_IDENTIFIER__       database_identifier",
+    "  __SNS_TOPIC_ARN__       sns_topic_arn",
+    "",
+    "A one-liner that applies the whole file, given those five values:",
+    "",
+    "  python - <<'PY'",
+    "  import json, subprocess",
+    "  spec = json.load(open('monitoring/cloudwatch-alarms.json'))",
+    "  values = {",
+    "      '__ALB_ARN_SUFFIX__': 'app/shopease-alb/0123456789abcdef',",
+    "      '__TG_ARN_SUFFIX__': 'targetgroup/shopease-tg/0123456789abcdef',",
+    "      '__ASG_NAME__': 'shopease-asg',",
+    "      '__DB_IDENTIFIER__': 'shopease-mysql',",
+    "      '__SNS_TOPIC_ARN__': 'arn:aws:sns:ap-south-1:111122223333:shopease-cloudwatch-alerts',",
+    "  }",
+    "  body = json.dumps(spec['alarms'])",
+    "  for key, value in values.items():",
+    "      body = body.replace(key, value)",
+    "  for alarm in json.loads(body):",
+    "      subprocess.run(['aws', 'cloudwatch', 'put-metric-alarm',",
+    "                      '--cli-input-json', json.dumps(alarm),",
+    "                      '--region', 'ap-south-1'], check=True)",
+    "  PY"
+  ],
+
+  "_placeholders": {
+    "__ALB_ARN_SUFFIX__": "ALB dimension value, e.g. app/shopease-alb/1a2b3c4d5e6f7890",
+    "__TG_ARN_SUFFIX__": "Target group dimension value, e.g. targetgroup/shopease-tg/1a2b3c4d5e6f7890",
+    "__ASG_NAME__": "Auto Scaling group name, e.g. shopease-asg",
+    "__DB_IDENTIFIER__": "RDS instance identifier, e.g. shopease-mysql",
+    "__SNS_TOPIC_ARN__": "SNS topic that receives the email alerts"
+  },
+
+  "_design_notes": {
+    "two_cpu_thresholds": [
+      "CPU appears twice on purpose, at 60% and at 80%, and they do different",
+      "jobs.",
+      "",
+      "The 60% alarm is a control: it is wired to a scaling policy and nobody",
+      "is told about it. Crossing 60% is normal and the correct response is to",
+      "add an instance, not to wake someone.",
+      "",
+      "The 80% alarm is a notification: the fleet is still hot after scaling",
+      "had its chance, which usually means max_size has been reached. That is",
+      "worth an email."
+    ],
+    "treat_missing_data": [
+      "Most alarms use notBreaching, so a gap in metrics does not raise a false",
+      "alarm. shopease-no-healthy-targets uses breaching instead, because for",
+      "that one metric an absence of data and zero healthy hosts mean the same",
+      "thing: nothing is serving."
+    ],
+    "log_derived_metrics": [
+      "DatabaseErrors, OrdersCreated and ActiveSessions do not come from an AWS",
+      "service. They are extracted from the application's JSON log lines by",
+      "CloudWatch Logs metric filters, listed under _metric_filters below.",
+      "",
+      "Deriving them from logs rather than calling PutMetricData keeps the",
+      "application free of AWS SDK calls and of IAM permissions it would",
+      "otherwise need, and it means the metric exists even for a log line",
+      "written while the instance could not reach CloudWatch."
+    ],
+    "region_health": [
+      "The two Route 53 health check alarms are not in this file because they",
+      "must live in us-east-1: that is the only region where Route 53 publishes",
+      "its HealthCheckStatus metric, whatever region the resources are in.",
+      "Terraform creates them through the aws.us_east_1 provider alias.",
+      "See terraform/modules/dns/main.tf."
+    ]
+  },
+
+  "_metric_filters": [
+    {
+      "logGroupName": "/aws/shopease/application",
+      "filterName": "shopease-orders-created",
+      "filterPattern": "{ $.event = \"order_created\" }",
+      "metricTransformations": [
+        {
+          "metricName": "OrdersCreated",
+          "metricNamespace": "ShopEase/Application",
+          "metricValue": "1",
+          "defaultValue": 0,
+          "unit": "Count"
+        }
+      ]
+    },
+    {
+      "logGroupName": "/aws/shopease/application",
+      "filterName": "shopease-active-sessions",
+      "filterPattern": "{ $.event = \"session_snapshot\" }",
+      "metricTransformations": [
+        {
+          "metricName": "ActiveSessions",
+          "metricNamespace": "ShopEase/Application",
+          "metricValue": "$.activeSessions",
+          "unit": "Count"
+        }
+      ]
+    },
+    {
+      "logGroupName": "/aws/shopease/application",
+      "filterName": "shopease-database-errors",
+      "filterPattern": "{ $.event = \"database_error\" }",
+      "metricTransformations": [
+        {
+          "metricName": "DatabaseErrors",
+          "metricNamespace": "ShopEase/Application",
+          "metricValue": "1",
+          "defaultValue": 0,
+          "unit": "Count"
+        }
+      ]
+    }
+  ],
+
+  "alarms": [
+    {
+      "AlarmName": "shopease-no-healthy-targets",
+      "AlarmDescription": "No healthy application instance is left behind the load balancer. The site is down.",
+      "Namespace": "AWS/ApplicationELB",
+      "MetricName": "HealthyHostCount",
+      "Statistic": "Minimum",
+      "Period": 60,
+      "EvaluationPeriods": 2,
+      "ComparisonOperator": "LessThanThreshold",
+      "Threshold": 1,
+      "TreatMissingData": "breaching",
+      "Dimensions": [
+        { "Name": "LoadBalancer", "Value": "__ALB_ARN_SUFFIX__" },
+        { "Name": "TargetGroup", "Value": "__TG_ARN_SUFFIX__" }
+      ],
+      "AlarmActions": ["__SNS_TOPIC_ARN__"],
+      "OKActions": ["__SNS_TOPIC_ARN__"]
+    },
+    {
+      "AlarmName": "shopease-unhealthy-targets",
+      "AlarmDescription": "At least one application instance is failing its health check.",
+      "Namespace": "AWS/ApplicationELB",
+      "MetricName": "UnHealthyHostCount",
+      "Statistic": "Maximum",
+      "Period": 60,
+      "EvaluationPeriods": 3,
+      "ComparisonOperator": "GreaterThanThreshold",
+      "Threshold": 0,
+      "TreatMissingData": "notBreaching",
+      "Dimensions": [
+        { "Name": "LoadBalancer", "Value": "__ALB_ARN_SUFFIX__" },
+        { "Name": "TargetGroup", "Value": "__TG_ARN_SUFFIX__" }
+      ],
+      "AlarmActions": ["__SNS_TOPIC_ARN__"],
+      "OKActions": ["__SNS_TOPIC_ARN__"]
+    },
+    {
+      "AlarmName": "shopease-alb-5xx-errors",
+      "AlarmDescription": "The load balancer returned more than 10 of its own 5XX responses in five minutes, which usually means no healthy target is left.",
+      "Namespace": "AWS/ApplicationELB",
+      "MetricName": "HTTPCode_ELB_5XX_Count",
+      "Statistic": "Sum",
+      "Period": 300,
+      "EvaluationPeriods": 1,
+      "ComparisonOperator": "GreaterThanThreshold",
+      "Threshold": 10,
+      "TreatMissingData": "notBreaching",
+      "Dimensions": [
+        { "Name": "LoadBalancer", "Value": "__ALB_ARN_SUFFIX__" }
+      ],
+      "AlarmActions": ["__SNS_TOPIC_ARN__"],
+      "OKActions": ["__SNS_TOPIC_ARN__"]
+    },
+    {
+      "AlarmName": "shopease-slow-responses",
+      "AlarmDescription": "95th percentile response time is above 2 seconds.",
+      "Namespace": "AWS/ApplicationELB",
+      "MetricName": "TargetResponseTime",
+      "ExtendedStatistic": "p95",
+      "Period": 300,
+      "EvaluationPeriods": 2,
+      "ComparisonOperator": "GreaterThanThreshold",
+      "Threshold": 2,
+      "TreatMissingData": "notBreaching",
+      "Dimensions": [
+        { "Name": "LoadBalancer", "Value": "__ALB_ARN_SUFFIX__" },
+        { "Name": "TargetGroup", "Value": "__TG_ARN_SUFFIX__" }
+      ],
+      "AlarmActions": ["__SNS_TOPIC_ARN__"]
+    },
+    {
+      "AlarmName": "shopease-asg-cpu-high",
+      "AlarmDescription": "Average Auto Scaling Group CPU is above 60%, so add an instance. This alarm is a control, not a notification: it is wired to the scale-out policy.",
+      "Namespace": "AWS/EC2",
+      "MetricName": "CPUUtilization",
+      "Statistic": "Average",
+      "Period": 60,
+      "EvaluationPeriods": 2,
+      "ComparisonOperator": "GreaterThanThreshold",
+      "Threshold": 60,
+      "TreatMissingData": "notBreaching",
+      "Dimensions": [
+        { "Name": "AutoScalingGroupName", "Value": "__ASG_NAME__" }
+      ],
+      "AlarmActions": ["__SCALE_OUT_POLICY_ARN__", "__SNS_TOPIC_ARN__"]
+    },
+    {
+      "AlarmName": "shopease-asg-cpu-low",
+      "AlarmDescription": "Average Auto Scaling Group CPU is below 30%, so give an instance back. Also a control rather than a notification.",
+      "Namespace": "AWS/EC2",
+      "MetricName": "CPUUtilization",
+      "Statistic": "Average",
+      "Period": 60,
+      "EvaluationPeriods": 2,
+      "ComparisonOperator": "LessThanThreshold",
+      "Threshold": 30,
+      "TreatMissingData": "notBreaching",
+      "Dimensions": [
+        { "Name": "AutoScalingGroupName", "Value": "__ASG_NAME__" }
+      ],
+      "AlarmActions": ["__SCALE_IN_POLICY_ARN__"]
+    },
+    {
+      "AlarmName": "shopease-ec2-high-cpu",
+      "AlarmDescription": "Fleet CPU is above 80%, which is past the scale-out threshold, so check whether Auto Scaling has hit max_size.",
+      "Namespace": "AWS/EC2",
+      "MetricName": "CPUUtilization",
+      "Statistic": "Average",
+      "Period": 300,
+      "EvaluationPeriods": 2,
+      "ComparisonOperator": "GreaterThanThreshold",
+      "Threshold": 80,
+      "TreatMissingData": "notBreaching",
+      "Dimensions": [
+        { "Name": "AutoScalingGroupName", "Value": "__ASG_NAME__" }
+      ],
+      "AlarmActions": ["__SNS_TOPIC_ARN__"]
+    },
+    {
+      "AlarmName": "shopease-high-disk-usage",
+      "AlarmDescription": "Root filesystem usage is above 85%. Reported by the CloudWatch agent, since EC2 does not publish disk usage.",
+      "Namespace": "ShopEase/System",
+      "MetricName": "DiskUsedPercent",
+      "Statistic": "Average",
+      "Period": 300,
+      "EvaluationPeriods": 2,
+      "ComparisonOperator": "GreaterThanThreshold",
+      "Threshold": 85,
+      "TreatMissingData": "notBreaching",
+      "Dimensions": [
+        { "Name": "AutoScalingGroupName", "Value": "__ASG_NAME__" }
+      ],
+      "AlarmActions": ["__SNS_TOPIC_ARN__"]
+    },
+    {
+      "AlarmName": "shopease-high-memory-usage",
+      "AlarmDescription": "Memory usage is above 85%. Also from the CloudWatch agent.",
+      "Namespace": "ShopEase/System",
+      "MetricName": "MemoryUsedPercent",
+      "Statistic": "Average",
+      "Period": 300,
+      "EvaluationPeriods": 2,
+      "ComparisonOperator": "GreaterThanThreshold",
+      "Threshold": 85,
+      "TreatMissingData": "notBreaching",
+      "Dimensions": [
+        { "Name": "AutoScalingGroupName", "Value": "__ASG_NAME__" }
+      ],
+      "AlarmActions": ["__SNS_TOPIC_ARN__"]
+    },
+    {
+      "AlarmName": "shopease-rds-high-cpu",
+      "AlarmDescription": "Database CPU is above 80%.",
+      "Namespace": "AWS/RDS",
+      "MetricName": "CPUUtilization",
+      "Statistic": "Average",
+      "Period": 300,
+      "EvaluationPeriods": 2,
+      "ComparisonOperator": "GreaterThanThreshold",
+      "Threshold": 80,
+      "TreatMissingData": "notBreaching",
+      "Dimensions": [
+        { "Name": "DBInstanceIdentifier", "Value": "__DB_IDENTIFIER__" }
+      ],
+      "AlarmActions": ["__SNS_TOPIC_ARN__"]
+    },
+    {
+      "AlarmName": "shopease-rds-low-free-storage",
+      "AlarmDescription": "Database free storage is below 4 GB. Storage autoscaling should handle it, so investigate if this alarm stays on.",
+      "Namespace": "AWS/RDS",
+      "MetricName": "FreeStorageSpace",
+      "Statistic": "Minimum",
+      "Period": 300,
+      "EvaluationPeriods": 2,
+      "ComparisonOperator": "LessThanThreshold",
+      "Threshold": 4294967296,
+      "TreatMissingData": "notBreaching",
+      "Dimensions": [
+        { "Name": "DBInstanceIdentifier", "Value": "__DB_IDENTIFIER__" }
+      ],
+      "AlarmActions": ["__SNS_TOPIC_ARN__"]
+    },
+    {
+      "AlarmName": "shopease-rds-high-connections",
+      "AlarmDescription": "More than 40 database connections are open. A db.t3.micro has a low connection limit, so check the pool size against the fleet size.",
+      "Namespace": "AWS/RDS",
+      "MetricName": "DatabaseConnections",
+      "Statistic": "Average",
+      "Period": 300,
+      "EvaluationPeriods": 2,
+      "ComparisonOperator": "GreaterThanThreshold",
+      "Threshold": 40,
+      "TreatMissingData": "notBreaching",
+      "Dimensions": [
+        { "Name": "DBInstanceIdentifier", "Value": "__DB_IDENTIFIER__" }
+      ],
+      "AlarmActions": ["__SNS_TOPIC_ARN__"]
+    },
+    {
+      "AlarmName": "shopease-application-database-errors",
+      "AlarmDescription": "The application logged repeated database errors. Derived from the application log by a metric filter, not from an AWS service metric.",
+      "Namespace": "ShopEase/Application",
+      "MetricName": "DatabaseErrors",
+      "Statistic": "Sum",
+      "Period": 300,
+      "EvaluationPeriods": 1,
+      "ComparisonOperator": "GreaterThanThreshold",
+      "Threshold": 5,
+      "TreatMissingData": "notBreaching",
+      "AlarmActions": ["__SNS_TOPIC_ARN__"]
+    },
+    {
+      "AlarmName": "shopease-replica-lag-high",
+      "AlarmDescription": "The DR read replica is more than 300 seconds behind Mumbai, so a failover right now would lose more than the recovery point objective allows. Threshold comes from rpo_target_seconds; create this alarm in the DR region.",
+      "Namespace": "AWS/RDS",
+      "MetricName": "ReplicaLag",
+      "Statistic": "Average",
+      "Period": 300,
+      "EvaluationPeriods": 2,
+      "ComparisonOperator": "GreaterThanThreshold",
+      "Threshold": 300,
+      "TreatMissingData": "breaching",
+      "Dimensions": [
+        { "Name": "DBInstanceIdentifier", "Value": "__DR_DB_IDENTIFIER__" }
+      ],
+      "AlarmActions": ["__DR_SNS_TOPIC_ARN__"]
+    },
+    {
+      "AlarmName": "shopease-primary-region-unhealthy",
+      "AlarmDescription": "Route 53 reports the primary region as unreachable from its external checkers. This is the signal to start a failover. MUST be created in us-east-1: Route 53 publishes HealthCheckStatus nowhere else.",
+      "Namespace": "AWS/Route53",
+      "MetricName": "HealthCheckStatus",
+      "Statistic": "Minimum",
+      "Period": 60,
+      "EvaluationPeriods": 3,
+      "ComparisonOperator": "LessThanThreshold",
+      "Threshold": 1,
+      "TreatMissingData": "breaching",
+      "Dimensions": [
+        { "Name": "HealthCheckId", "Value": "__PRIMARY_HEALTH_CHECK_ID__" }
+      ],
+      "AlarmActions": ["__SNS_TOPIC_ARN__"],
+      "OKActions": ["__SNS_TOPIC_ARN__"]
+    }
+  ]
+}
